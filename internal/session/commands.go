@@ -20,6 +20,7 @@ import (
 type Flags struct {
 	Client        Client
 	Stdio         bool
+	ListenUnix    string
 	Name          string
 	Server        string
 	TokenFile     string
@@ -36,6 +37,9 @@ type Flags struct {
 func (f Flags) Check() error {
 	if f.TokenFile != "" && f.TokenCommand != "" {
 		return errors.New("--token-file and --token-command are exclusive")
+	}
+	if f.ListenUnix != "" && (f.Stdio || f.Name != "" || f.ReportVersion != "") {
+		return errors.New("--listen-unix cannot be combined with --stdio, --name or --report-version")
 	}
 	if !f.Stdio {
 		if f.ReportVersion != "" {
@@ -65,7 +69,7 @@ func (f Flags) CheckUnset(sub string) error {
 	if f != (Flags{Client: f.Client}) {
 		flags := "--stdio, --name, --server, --token-file and --token-command"
 		if f.Client == Codex {
-			flags = "--stdio, --name, --server, --token-file, --token-command and --report-version"
+			flags = "--stdio, --listen-unix, --name, --server, --token-file, --token-command and --report-version"
 		}
 		return fmt.Errorf("'comlink %s %s' takes no flags; %s go with 'comlink %s' itself", f.Client, sub, flags, f.Client)
 	}

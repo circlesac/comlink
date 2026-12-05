@@ -7,7 +7,8 @@
 // stdin/stdout, answers the shell commands the app sends and relays the
 // agent session to the server's WebSocket. ACP clients, which launch their
 // agent as a local subprocess, run `comlink acp --server URL`, which bridges
-// stdio to the server's ACP WebSocket.
+// stdio to the server's ACP WebSocket. Codex CLI can use a Unix socket
+// opened by `comlink codex --server URL --listen-unix PATH`.
 package main
 
 import (
@@ -34,7 +35,7 @@ import (
 
 type cli struct {
 	Version kong.VersionFlag `help:"Print the comlink version and exit."`
-	Codex   codexCmd         `cmd:"" name:"codex" help:"Codex desktop app: 'comlink codex --server URL [--name NAME]' makes <server>/codex the SSH host NAME (default: the first label of the server's host) until stopped, adding the Include line for it to ~/.ssh/config if missing; list prints those sessions."`
+	Codex   codexCmd         `cmd:"" name:"codex" help:"Relay Codex to <server>/codex over SSH for the desktop app or a Unix socket for the CLI. List prints the registered SSH sessions."`
 	Claude  claudeCmd        `cmd:"" name:"claude" help:"Claude desktop app (Code tab): 'comlink claude --server URL [--name NAME]' makes <server>/acp the SSH host NAME (default: the first label of the server's host) until stopped, adding the Include line for it to ~/.ssh/config if missing; list prints those sessions."`
 	ACP     acpCmd           `cmd:"" name:"acp" help:"Bridge an ACP client's stdin/stdout (newline-delimited JSON-RPC) to <server>/acp; the client runs this as its agent command."`
 }
@@ -48,6 +49,7 @@ type cli struct {
 // which therefore refuses them.
 type codexCmd struct {
 	Stdio         bool   `group:"codex" help:"Serve one SSH connection on stdin/stdout, reaching the session --name or the server --server. ssh runs this via a Host block's ProxyCommand; you normally never run it yourself."`
+	ListenUnix    string `group:"codex" type:"path" placeholder:"PATH" help:"Listen on a local Unix socket for codex --remote unix://PATH. Use with --server and put the socket in a private directory."`
 	Name          string `group:"codex" placeholder:"NAME" help:"Session name: the SSH alias the Codex app connects to. Defaults to the first label of the server's host (wss://padawan.example.com gives padawan; comlink for an IP address or localhost), followed by -2, -3, ... when that name is up or already has ssh configuration. With --stdio, the running session to reach."`
 	Server        string `group:"codex" placeholder:"URL" help:"comlink server base URL (ws:// or wss://); the Codex app reaches <server>/codex."`
 	TokenFile     string `group:"codex" type:"path" placeholder:"PATH" help:"File whose trimmed contents are the server's bearer token. Falls back to $COMLINK_TOKEN. Not with --stdio --name: a session's token comes from the session."`
@@ -58,7 +60,7 @@ type codexCmd struct {
 }
 
 func (c *codexCmd) flags() session.Flags {
-	return session.Flags{Client: session.Codex, Stdio: c.Stdio, Name: c.Name, Server: c.Server, TokenFile: c.TokenFile, TokenCommand: c.TokenCommand, ReportVersion: c.ReportVersion}
+	return session.Flags{Client: session.Codex, Stdio: c.Stdio, ListenUnix: c.ListenUnix, Name: c.Name, Server: c.Server, TokenFile: c.TokenFile, TokenCommand: c.TokenCommand, ReportVersion: c.ReportVersion}
 }
 
 // claudeCmd is codexCmd for the Claude desktop app: the same session and
@@ -91,7 +93,7 @@ func main() {
 	var c cli
 	ctx := kong.Parse(&c,
 		kong.Name("comlink"),
-		kong.Description("Front door that relays coding-agent clients to a comlink server: SSH for the Codex and Claude desktop apps, stdio for ACP clients."),
+		kong.Description("Relay coding-agent clients to a comlink server: SSH for the desktop apps, Unix sockets for Codex CLI, and stdio for ACP clients."),
 		kong.UsageOnError(),
 		kong.Help(help),
 		// Without this the command list shows only leaves, which leaves out
@@ -156,6 +158,17 @@ func run(f session.Flags, route func(url string, cred upstream.Credential, logge
 	}
 	if f.Stdio {
 		return serve(f, route)
+	}
+	if f.ListenUnix != "" {
+		logger := log.New(os.Stderr, "comlink: ", 0)
+		url, cred, err := f.Endpoint(logger)
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		relay := codex.Route{Upstream: url, Credential: cred, Logger: logger}
+		return relay.ListenUnix(ctx, f.ListenUnix, os.Stdout)
 	}
 	cred, err := upstream.LoadCredential(f.TokenFile, f.TokenCommand, log.New(os.Stderr, "comlink: ", 0))
 	if err != nil {
