@@ -1,6 +1,6 @@
 # comlink
 
-comlink lets the Codex desktop app, the Claude desktop app and ACP clients
+comlink lets Codex CLI, the Codex desktop app, the Claude desktop app and ACP clients
 such as Zed talk to a coding agent that lives behind a WebSocket endpoint
 (for example a Cloudflare Worker), without a machine of its own. The apps
 believe they are connecting to an SSH host; the ACP client believes it
@@ -10,6 +10,8 @@ computer and relays the conversation to the endpoint.
 - **Codex app**: `comlink codex --server URL` registers an SSH host the app
   can open; comlink answers the app's setup commands and relays its
   app-server session to `<server>/codex`.
+- **Codex CLI**: `comlink codex --server URL --listen-unix PATH` opens a
+  local Unix socket that `codex --remote unix://PATH` can use.
 - **Claude app** (Code tab): `comlink claude --server URL` does the same
   for Claude; comlink also stands in for the helper the app would install
   and for Claude Code itself, and runs each chat as an ACP session on
@@ -17,9 +19,8 @@ computer and relays the conversation to the endpoint.
 - **ACP clients**: `comlink acp --server URL` is the agent command; it
   bridges the client's stdio to `<server>/acp`.
 
-Nothing is installed on a server, no sshd runs, no port is opened: each
-connection the app makes is one `comlink … --stdio` process that ssh starts
-as the host's `ProxyCommand`.
+The desktop apps use a local `comlink … --stdio` process that SSH starts
+as the host's `ProxyCommand`. Codex CLI can use a socket on the local machine.
 
 ## Install
 
@@ -75,6 +76,42 @@ ends the session and removes everything else it registered.
 
 `comlink codex list` shows the sessions that are up. To check an alias by
 hand: `ssh example-agent codex --version`.
+
+## Codex CLI over a Unix socket
+
+Use this on macOS or Linux when your remote server has a path prefix. For
+example, to reach `wss://agents.example.com/agents/example/codex`, leave
+comlink running in the first terminal:
+
+```sh
+mkdir -m 700 -p "$HOME/.config/comlink/sockets"
+comlink codex \
+  --server wss://agents.example.com/agents/example \
+  --token-file "$HOME/.config/comlink/example.token" \
+  --listen-unix "$HOME/.config/comlink/sockets/example.sock"
+```
+
+In another terminal, use the socket URL printed by comlink:
+
+```sh
+codex --remote "unix://$HOME/.config/comlink/sockets/example.sock"
+```
+
+Store just the token in `example.token` and make it readable only by you
+(`chmod 600`). You can also use `--token-command` to retrieve a fresh token
+for each connection, or use `COMLINK_TOKEN`. comlink appends `/codex` to
+the base URL and sends the upstream Bearer token for the CLI.
+
+Use a private socket directory (mode 0700), since anyone who can connect
+to the socket can use its upstream credential. Choose a different socket
+path for each agent. Ctrl-C stops the relay and removes its socket. If
+the address is already in use, stop the other listener or choose another
+path. After a forced kill, remove the old socket only after confirming
+its listener exited. On macOS, shorten the path if it exceeds the Unix
+socket path limit.
+
+The socket relay runs independently of the SSH sessions shown by
+`comlink codex list`.
 
 ## Claude app
 
@@ -142,6 +179,7 @@ seconds is an error and comlink does not dial.
 
 ```
 comlink codex  --server URL [--name NAME] [--token-file PATH | --token-command CMD]
+comlink codex  --server URL --listen-unix PATH [--token-file PATH | --token-command CMD]
 comlink codex  list
 comlink claude --server URL [--name NAME] [--token-file PATH | --token-command CMD]
 comlink claude list

@@ -26,7 +26,10 @@ import (
 // the client side ends without a close frame the upstream is told 1001
 // (going away); any other failure is passed on as 1011.
 func (r *Route) relay(ch ssh.Channel) int {
-	conn := newChannelConn(ch)
+	return r.relayConn(context.Background(), newChannelConn(ch))
+}
+
+func (r *Route) relayConn(ctx context.Context, conn net.Conn) int {
 	defer func() { _ = conn.Close() }()
 	br := bufio.NewReader(conn)
 	req, err := http.ReadRequest(br)
@@ -43,13 +46,13 @@ func (r *Route) relay(ch ssh.Channel) int {
 	client.SetReadLimit(upstream.ReadLimit)
 	// Only the relay needs the token, so a token command runs here, once per
 	// app-server session, and never for the app's probe and setup commands.
-	token, err := r.Credential.Bearer()
+	token, err := r.Credential.BearerContext(ctx)
 	if err != nil {
 		r.Logger.Printf("upstream token: %v", err)
 		_ = client.Close(websocket.StatusInternalError, "upstream unavailable")
 		return 1
 	}
-	up, err := upstream.Dial(r.Upstream, token)
+	up, err := upstream.DialContext(ctx, r.Upstream, token)
 	if err != nil {
 		// err names the upstream without its query or userinfo and never the header.
 		r.Logger.Printf("upstream connect failed: %v", err)
@@ -64,12 +67,12 @@ func (r *Route) relay(ch ssh.Channel) int {
 	outcomes := make(chan outcome, 2)
 	pump := func(src, dst *websocket.Conn, srcIsUpstream bool) {
 		for {
-			typ, data, err := src.Read(context.Background())
+			typ, data, err := src.Read(ctx)
 			if err != nil {
 				outcomes <- outcome{err: err, upstream: srcIsUpstream}
 				return
 			}
-			if err := dst.Write(context.Background(), typ, data); err != nil {
+			if err := dst.Write(ctx, typ, data); err != nil {
 				outcomes <- outcome{err: err, upstream: !srcIsUpstream}
 				return
 			}
@@ -79,6 +82,12 @@ func (r *Route) relay(ch ssh.Channel) int {
 	go pump(up, client, true)
 
 	first := <-outcomes
+	if ctx.Err() != nil {
+		_ = client.CloseNow()
+		_ = up.CloseNow()
+		<-outcomes
+		return 0
+	}
 	status := websocket.CloseStatus(first.err)
 	clean := status == websocket.StatusNormalClosure || status == websocket.StatusGoingAway
 	code, reason := websocket.StatusInternalError, "peer failed"

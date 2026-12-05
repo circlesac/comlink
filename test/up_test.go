@@ -1034,7 +1034,7 @@ func TestUpRejectsBadArguments(t *testing.T) {
 		{[]string{"codex", "--stdio", "--name", "two words"}, `comlink: error: invalid name "two words": use only letters, digits, '-', '_' and '.', not starting with '-'`},
 		{[]string{"codex", "--stdio", "--server", "https://agent.example.com"}, `comlink: error: server URL "https://agent.example.com": want ws://host[/prefix] or wss://host[/prefix]`},
 		{[]string{"codex", "--stdio", "--upstream", "ws://127.0.0.1:1"}, "comlink: error: unknown flag --upstream"},
-		{[]string{"codex", "list", "--name", "a"}, "comlink: error: 'comlink codex list' takes no flags; --stdio, --name, --server, --token-file, --token-command and --report-version go with 'comlink codex' itself"},
+		{[]string{"codex", "list", "--name", "a"}, "comlink: error: 'comlink codex list' takes no flags; --stdio, --listen-unix, --name, --server, --token-file, --token-command and --report-version go with 'comlink codex' itself"},
 		{[]string{"codex", "ssh-include"}, "comlink: error: unexpected argument ssh-include"},
 		{[]string{"codex", "proxy", "--name", "a"}, "comlink: error: unexpected argument proxy"},
 		{[]string{"codex", "up", "--name", "a", "--server", "ws://127.0.0.1:1"}, "comlink: error: unexpected argument up"},

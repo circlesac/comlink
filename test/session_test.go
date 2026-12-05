@@ -1423,6 +1423,11 @@ func TestSessionFlagsCheck(t *testing.T) {
 		{session.Flags{Client: session.Codex, TokenFile: "/t"}, "missing flags: --server=URL"},
 		{session.Flags{Client: session.Codex, Server: "wss://h"}, ""},
 		{session.Flags{Client: session.Codex, Server: "wss://h", TokenFile: "/t"}, ""},
+		{session.Flags{Client: session.Codex, Server: "wss://h", ListenUnix: "/s"}, ""},
+		{session.Flags{Client: session.Codex, ListenUnix: "/s"}, "missing flags: --server=URL"},
+		{session.Flags{Client: session.Codex, Server: "wss://h", ListenUnix: "/s", Stdio: true}, "--listen-unix cannot be combined with --stdio, --name or --report-version"},
+		{session.Flags{Client: session.Codex, Server: "wss://h", ListenUnix: "/s", Name: "a"}, "--listen-unix cannot be combined with --stdio, --name or --report-version"},
+		{session.Flags{Client: session.Codex, Server: "wss://h", ListenUnix: "/s", ReportVersion: "1"}, "--listen-unix cannot be combined with --stdio, --name or --report-version"},
 		{session.Flags{Client: session.Codex, Name: "a", Server: "wss://h", ReportVersion: "1"}, "--report-version goes with --stdio"},
 		{session.Flags{Client: session.Codex, Stdio: true, Name: "a"}, ""},
 		{session.Flags{Client: session.Codex, Stdio: true, Name: "a", ReportVersion: "1"}, ""},
@@ -1447,7 +1452,7 @@ func TestSessionFlagsCheck(t *testing.T) {
 	if err := (session.Flags{Client: session.Codex}).CheckUnset("list"); err != nil {
 		t.Fatalf("CheckUnset with nothing set: %v", err)
 	}
-	want := "'comlink codex list' takes no flags; --stdio, --name, --server, --token-file, --token-command and --report-version go with 'comlink codex' itself"
+	want := "'comlink codex list' takes no flags; --stdio, --listen-unix, --name, --server, --token-file, --token-command and --report-version go with 'comlink codex' itself"
 	for _, f := range []session.Flags{{Client: session.Codex, Stdio: true}, {Client: session.Codex, Name: "a"}, {Client: session.Codex, Server: "wss://h"}, {Client: session.Codex, TokenFile: "/t"}, {Client: session.Codex, ReportVersion: "1"}} {
 		if err := f.CheckUnset("list"); err == nil || err.Error() != want {
 			t.Errorf("CheckUnset(%+v) = %v, want %q", f, err, want)
